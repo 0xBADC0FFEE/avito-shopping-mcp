@@ -18,6 +18,7 @@ const HOME_NETWORK_IDLE_TIMEOUT_MS = 5_000;
 const NAVIGATION_RECOVERY_TIMEOUT_MS = 5_000;
 const CONTEXT_LOST_ERROR = /Execution context was destroyed|because of a navigation/i;
 const CHALLENGE_TIMEOUT_MS = 20_000;
+const BROWSER_CHECK_TITLE = `${BLOCK_PAGE_TITLE_PREFIX}: проверка безопасности`;
 const MAX_REQUEST_JITTER_MS = 2_000;
 const SETUP_COMMAND = "`avito-shopping-mcp setup`";
 const SOLVE_IN_WINDOW_HINT = "Solve any captcha in the opened browser window yourself and keep the window open.";
@@ -69,6 +70,7 @@ export class AvitoBrowserSession {
   private browser: Browser | undefined;
   private context: BrowserContext | undefined;
   private page: Page | undefined;
+  private sessionCreatedAt: string | undefined;
   private lastRequestAt = 0;
   private rateLimitedAt: number | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
@@ -154,6 +156,7 @@ export class AvitoBrowserSession {
     const context = this.context;
     const browser = this.browser;
     this.page = undefined;
+    this.sessionCreatedAt = undefined;
     this.context = undefined;
     this.browser = undefined;
 
@@ -169,7 +172,10 @@ export class AvitoBrowserSession {
     while (await this.waitForAccessiblePage(page, deadline, report)) {
       const response = await this.rawRequest(page, SEARCH_PROBE_URL, "json");
       lastProbe = { response, verdict: classifyResponse(response) };
-      if (lastProbe.verdict === "ok") return { ready: true };
+      if (lastProbe.verdict === "ok") {
+        assertSearchResponse(response.text);
+        return { ready: true };
+      }
 
       if (lastProbe.verdict === "challenge" && !challengeRetried) {
         challengeRetried = true;
@@ -189,7 +195,8 @@ export class AvitoBrowserSession {
     let reportedBlock = false;
     while (Date.now() < deadline) {
       assertWindowOpen(page);
-      if (!isBlockPageTitle(await page.title().catch(() => ""))) return true;
+      const title = await page.title().catch(() => "");
+      if (title.trim() && !isBlockPageTitle(title) && isAllowedRequestUrl(page.url())) return true;
       if (!reportedBlock) report(`Avito shows an access check. ${SOLVE_IN_WINDOW_HINT}`);
       reportedBlock = true;
       await page.waitForTimeout(SETUP_TITLE_POLL_INTERVAL_MS).catch(() => undefined);
@@ -222,7 +229,7 @@ export class AvitoBrowserSession {
       const page = await this.ensureHeadlessPage();
       let result = await this.classifiedRequest(page, url, contentType);
       if (result.verdict === "challenge") {
-        await this.passChallenge(page);
+        await this.reloadAfterChallenge(page);
         result = await this.classifiedRequest(page, url, contentType);
       }
       this.armIdleTimer();
@@ -264,24 +271,45 @@ export class AvitoBrowserSession {
     return createdAt !== undefined && Date.parse(createdAt) > time;
   }
 
-  private async passChallenge(page: Page): Promise<void> {
+  private async reloadAfterChallenge(page: Page): Promise<void> {
     try {
       await this.openHome(page);
     } finally {
       this.lastRequestAt = Date.now();
     }
-    await page
-      .waitForFunction(
-        (prefix) => !document.title.trim().startsWith(prefix),
-        BLOCK_PAGE_TITLE_PREFIX,
-        { timeout: CHALLENGE_TIMEOUT_MS },
-      )
-      .catch(() => undefined);
+  }
+
+  private async assertHeadlessAccess(page: Page): Promise<void> {
+    let title = (await page.title()).trim();
+    // A browser check can finish on its own. Wait for the existing page, without sending a probe.
+    if (!title || title.startsWith(BROWSER_CHECK_TITLE)) {
+      await page
+        .waitForFunction(
+          (prefix) => Boolean(document.title.trim()) && !document.title.trim().startsWith(prefix),
+          BROWSER_CHECK_TITLE,
+          { timeout: CHALLENGE_TIMEOUT_MS },
+        )
+        .catch(() => undefined);
+      title = (await page.title()).trim();
+    }
+    if (!title) {
+      await this.close();
+      throw new AvitoMcpError("REQUEST_FAILED", "Avito did not finish loading the browser page.");
+    }
+    if (!isBlockPageTitle(title)) return;
+    const error = new AvitoMcpError(
+      "AVITO_RATE_LIMITED",
+      `Avito requires verification in the MCP browser. Requests are paused for ${RATE_LIMIT_BACKOFF_MINUTES} minutes; run ${SETUP_COMMAND} and pass the check in that window to resume sooner.`,
+    );
+    this.recordRateLimit(error);
+    await this.close();
+    throw error;
   }
 
   private async classifiedRequest(page: Page, url: string, contentType: ContentType): Promise<ClassifiedResponse> {
     await this.waitForRequestSlot();
     try {
+      await this.assertHeadlessAccess(page);
       const response = await this.rawRequest(page, url, contentType);
       return { response, verdict: classifyResponse(response) };
     } finally {
@@ -302,6 +330,7 @@ export class AvitoBrowserSession {
       browser.on("disconnected", () => {
         if (this.browser === browser) {
           this.page = undefined;
+          this.sessionCreatedAt = undefined;
           this.context = undefined;
           this.browser = undefined;
         }
@@ -317,11 +346,13 @@ export class AvitoBrowserSession {
   }
 
   private async ensureHeadlessPage(): Promise<Page> {
+    // A separate setup can replace the stored session at any time, including while the browser is idle.
+    const saved = await this.store.load();
     if (this.page && !this.page.isClosed() && this.browser?.isConnected()) {
-      return this.page;
+      if (this.sessionCreatedAt === saved.createdAt) return this.page;
+      await this.close();
     }
 
-    const saved = await this.store.load();
     const browser = await this.launch(true);
     try {
       const context = await browser.newContext({
@@ -337,6 +368,7 @@ export class AvitoBrowserSession {
       this.browser = browser;
       this.context = context;
       this.page = page;
+      this.sessionCreatedAt = saved.createdAt;
       this.armIdleTimer();
       return page;
     } catch (error) {
@@ -356,6 +388,8 @@ export class AvitoBrowserSession {
       if (!CONTEXT_LOST_ERROR.test(firstLine(error))) return failedRequest(url, error);
     }
     await page.waitForLoadState("load", { timeout: NAVIGATION_RECOVERY_TIMEOUT_MS }).catch(() => undefined);
+    // The navigation itself may have opened a verification screen. Setup handles its own interactive page.
+    if (page === this.page) await this.assertHeadlessAccess(page);
     try {
       return await this.fetchInPage(page, url, contentType);
     } catch (error) {
@@ -423,6 +457,17 @@ function unusableResponseError({ response, verdict }: ClassifiedResponse): Avito
       ? `Avito request failed: ${response.requestError}`
       : `Avito returned unexpected HTTP ${response.status}.`,
   );
+}
+
+// A 200 response can be an HTML access check. Never replace a working session with it.
+function assertSearchResponse(body: string): void {
+  try {
+    const result = JSON.parse(body);
+    if (Array.isArray(result?.catalog?.items) && Number.isInteger(result.totalCount)) return;
+  } catch {
+    // Do not include response text in errors.
+  }
+  throw new AvitoMcpError("AVITO_RESPONSE_INVALID", "Avito did not return a search catalog. Session was not saved.");
 }
 
 function setupTimeoutError(lastProbe: ClassifiedResponse | undefined, timeoutMs: number): AvitoMcpError {

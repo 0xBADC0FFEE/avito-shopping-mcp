@@ -42,10 +42,13 @@ listing description arrives as HTML and is converted to plain text.
    probes keep a throttled IP flagged: setup waits for a page load the user causes in the window (reload, solved
    CAPTCHA) and probes once more. The user passes any CAPTCHA in that window; the server never solves one. On
    timeout, setup reports `AVITO_RATE_LIMITED` if the last probe was throttled, otherwise `AVITO_BLOCKED`.
-3. Cookies, local storage, and the observed user agent are saved atomically.
+3. Setup checks that the probe returned a search catalog before saving cookies, local storage and the
+   observed user agent atomically. An invalid HTTP 200 response leaves the old session intact.
 4. The first MCP request launches headless Chrome with the saved state and matching user agent and parks a page
    on the home page. All requests are `fetch()` calls made from that page.
-5. An idle timer closes Chrome without deleting the saved session.
+5. Before reusing a browser, the server checks the session creation time. A successful setup in another
+   process replaces the browser context on the next request, even outside a rate-limit pause.
+6. An idle timer closes Chrome without deleting the saved session.
 
 ## Block handling
 
