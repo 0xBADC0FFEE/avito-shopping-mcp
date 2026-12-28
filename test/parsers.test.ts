@@ -17,6 +17,7 @@ describe("parseSearchPage", () => {
     expect(page.items[0]).toEqual({
       id: 8_457_820_574,
       title: "Кофемашина delonghi magnifica rapid cappuccino",
+      descriptionPreview: expect.stringMatching(/^Кофе машина Делонги/),
       price: 14_000,
       priceText: "14 000 ₽",
       url: "https://www.avito.ru/moskva/bytovaya_tehnika/kofemashina_delonghi_magnifica_rapid_cappuccino_8457820574",
@@ -37,6 +38,14 @@ describe("parseSearchPage", () => {
     expect(locationOf({ ...listing, addressDetailed: { locationName: "Химки" } })).toBe("Химки");
     expect(locationOf({ ...listing, locationId: MOSCOW.id })).toBe("Москва");
     expect(locationOf({ ...listing, locationId: 650_400 })).toBeNull();
+  });
+
+  it("keeps short public previews and handles listings with no description", () => {
+    const entry = { type: "item", id: 1, title: "Диван", urlPath: "/moskva/mebel/divan_1" };
+    const items = [entry, { ...entry, description: "  следы\n  " + "x".repeat(500) }];
+    const page = parseSearchPage({ totalCount: 2, catalog: { items } }, MOSCOW);
+    expect(page.items[0]?.descriptionPreview).toBeNull();
+    expect(page.items[1]?.descriptionPreview).toBe("следы " + "x".repeat(294));
   });
 
   it("leaves the seller empty when Avito shows no seller block", () => {

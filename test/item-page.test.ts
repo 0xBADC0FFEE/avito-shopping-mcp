@@ -73,6 +73,15 @@ describe("readBuyerItem on unexpected pages", () => {
     expect(() => readBuyerItem("<title>Доступ ограничен</title>")).toThrow(/__staticRouterHydrationData/);
   });
 
+  it.each([
+    { type: "error", isGone: true },
+    { type: "notFound", isGone: false, message: "Объявление закрыто." },
+  ])("distinguishes unavailable ads from a changed page format (%#)", (route) => {
+    const state = { loaderData: { "catalog-or-main-or-item": route } };
+    const html = `<script>window.__staticRouterHydrationData = JSON.parse(${JSON.stringify(JSON.stringify(state))});</script>`;
+    expect(() => readBuyerItem(html)).toThrow(expect.objectContaining({ code: "ITEM_NOT_FOUND" }));
+  });
+
   it("rejects hydration data for a non-item route", () => {
     const html = `<script>window.__staticRouterHydrationData = JSON.parse(${JSON.stringify(JSON.stringify({ loaderData: { main: {} } }))});</script>`;
     expect(() => readBuyerItem(html)).toThrow(/buyerItem/);

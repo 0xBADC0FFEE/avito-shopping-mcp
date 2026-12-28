@@ -28,7 +28,7 @@ for the field paths and the evidence behind them.
 
 Every search passes `locationId` explicitly, because Avito also stores the last searched location in the
 session. Sort values map to Avito's `s` parameter: `default` → 101, `price` → 1, `price_desc` → 2, `date` → 104,
-`discount` → `172297_desc`. Search results expose `sortTimeStamp` as an ISO time; the item card only has a
+`discount` → `172297_desc`. Search results include a `descriptionPreview` of up to 300 characters from the catalog when available. They expose `sortTimeStamp` as an ISO time; the item card only has a
 human-readable date.
 
 The hydration state is a JSON string literal passed to `JSON.parse` in the page, so it is decoded twice. The
@@ -56,7 +56,7 @@ Avito sits behind Qrator. Responses are classified as follows:
 | HTTP 439 (JS proof-of-work) | Reload the home page so the browser solves the challenge, then retry once. A second 439 closes the browser and returns `SESSION_EXPIRED`. |
 | HTTP 429, a firewall HTML page (`firewall-container`), or JSON with a `too-many-requests` key | `AVITO_RATE_LIMITED`, then a 20-minute backoff (below). |
 | Other HTTP 401/403 | Close the browser and return `SESSION_EXPIRED`. |
-| HTTP 404 on an item page | `ITEM_NOT_FOUND`. |
+| HTTP 404 or a closed listing route (`notFound` or `isGone` without `buyerItem`) on an item page | `ITEM_NOT_FOUND`. |
 | A required response path is missing | `AVITO_RESPONSE_INVALID` naming the path. |
 
 After any `AVITO_RATE_LIMITED`, including a setup that timed out while throttled, the server pauses for 20
