@@ -21,7 +21,7 @@ for the field paths and the evidence behind them.
 
 | Operation | Calls |
 | --- | --- |
-| Location | `GET /web/1/slocations?limit=10&q=<name>`; cached per process, Москва (637640) is built in |
+| Location | `GET /web/1/slocations?limit=10&q=<name>`; cached per process, Москва (637640) and Россия (621540) are built in |
 | Search | `GET /web/1/js/items?query=…&locationId=…&s=…&p=…[&pmin=…&pmax=…]` → `catalog.items[type=item]` |
 | Item | `GET /<id>` (redirects to the canonical page) → `window.__staticRouterHydrationData` → `loaderData["catalog-or-main-or-item"].buyerItem` |
 | Seller reviews | item page → `buyerItem.rating.userKey` → `GET /web/7/user/<userKey>/ratings?sortRating=date_desc…`, then `nextPage` (25 reviews per page); no `userKey` means no reviews, so the result has `rating: null` and no reviews |

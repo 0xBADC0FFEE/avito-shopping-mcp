@@ -94,7 +94,7 @@ and characteristics, read the seller's 20 most recent reviews, and list any red 
 | `avito_setup_session` | Create or refresh the session in a separate browser window |
 
 Pass a listing as `https://www.avito.ru/<city>/<category>/<slug>_<id>` or as a numeric id. Pass the city
-in Russian: `Казань`, `Санкт-Петербург`.
+in Russian, e.g. `Казань`. For a nationwide search use `Россия` or `Вся Россия`. The default is Moscow.
 
 ## Rate limits
 

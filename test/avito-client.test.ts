@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AvitoClient, MAX_QUERY_LENGTH, parseItemId, validSearchQuery } from "../src/avito-client.js";
 import type { RuntimeConfig } from "../src/config.js";
@@ -15,6 +15,10 @@ vi.mock("../src/browser-session.js", () => ({
 }));
 
 const LISTING_URL = "https://www.avito.ru/moskva/bytovaya_tehnika/kofemashina_delonghi_magnifica_rapid_cappuccino_8457820574";
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 describe("parseItemId", () => {
   it("accepts listing ids and Avito listing URLs", () => {
@@ -51,6 +55,25 @@ describe("validSearchQuery", () => {
     { query: "   " },
   ])("rejects invalid input %#", (input) => {
     expect(() => validSearchQuery(input)).toThrow(expect.objectContaining({ code: "INVALID_INPUT" }));
+  });
+});
+
+describe("AvitoClient.search", () => {
+  it.each([
+    ["Россия", 621_540, "Россия"],
+    [" Вся Россия ", 621_540, "Россия"],
+    ["РОССИЯ", 621_540, "Россия"],
+    [undefined, 637_640, "Москва"],
+  ] as const)("searches %s directly without asking for city suggestions", async (location, id, name) => {
+    session.requestJson.mockResolvedValueOnce(jsonFixture("search-web1-js-items.json"));
+
+    const result = await new AvitoClient({} as RuntimeConfig).search({ query: "MacBook Pro", location });
+
+    expect(result.location).toEqual({ id, name });
+    expect(session.requestJson).toHaveBeenCalledTimes(1);
+    const url = new URL(session.requestJson.mock.calls[0]![0]);
+    expect(url.pathname).toBe("/web/1/js/items");
+    expect(url.searchParams.get("locationId")).toBe(String(id));
   });
 });
 
