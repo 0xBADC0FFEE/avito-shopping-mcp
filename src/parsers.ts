@@ -14,6 +14,7 @@ export interface RatingsPage {
 }
 
 const LISTING_TYPE = "item";
+const DESCRIPTION_PREVIEW_LENGTH = 300;
 const SEARCH_IMAGE_SIZE = "636x636";
 const SELLER_INFO_COMPONENT = "seller-info";
 const SCORE_ENTRY = "score";
@@ -59,6 +60,7 @@ function searchItem(entry: unknown, path: string, searchLocation: Location): Sea
   return {
     id: required(integer(at(entry, "id")), `${path}.id`),
     title: required(text(at(entry, "title")), `${path}.title`),
+    descriptionPreview: text(at(entry, "description"))?.replace(/\s+/g, " ").slice(0, DESCRIPTION_PREVIEW_LENGTH) ?? null,
     price: hasPrice ? integer(at(entry, "priceDetailed", "value")) : null,
     priceText: displayText(at(entry, "priceDetailed", "fullString")),
     url: required(publicUrl(required(text(at(entry, "urlPath")), `${path}.urlPath`)), `${path}.urlPath`),

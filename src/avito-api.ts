@@ -2,6 +2,8 @@ import type { Location, SearchSort } from "./types.js";
 
 export const AVITO_ORIGIN = "https://www.avito.ru";
 export const AVITO_HOME_URL = `${AVITO_ORIGIN}/`;
+// /all still needs an explicit id, otherwise Avito can reuse a previously selected city.
+export const RUSSIA: Location = { id: 621_540, name: "Россия" };
 export const MOSCOW: Location = { id: 637_640, name: "Москва" };
 
 const REQUEST_HOST = new URL(AVITO_ORIGIN).hostname;

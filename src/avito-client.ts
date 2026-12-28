@@ -1,4 +1,4 @@
-import { apiUrl, itemPageUrl, locationsApiUrl, MOSCOW, searchApiUrl, sellerRatingsUrl } from "./avito-api.js";
+import { apiUrl, itemPageUrl, locationsApiUrl, MOSCOW, RUSSIA, searchApiUrl, sellerRatingsUrl } from "./avito-api.js";
 import { AvitoBrowserSession } from "./browser-session.js";
 
 export { RATE_LIMIT_BACKOFF_MINUTES } from "./browser-session.js";
@@ -70,7 +70,11 @@ export function validSearchQuery(input: SearchInput): string {
 
 export class AvitoClient {
   private readonly session: AvitoBrowserSession;
-  private readonly locations = new Map<string, Location>([[locationKey(MOSCOW.name), MOSCOW]]);
+  private readonly locations = new Map<string, Location>([
+    [locationKey(MOSCOW.name), MOSCOW],
+    [locationKey(RUSSIA.name), RUSSIA],
+    [locationKey("Вся Россия"), RUSSIA],
+  ]);
 
   constructor(private readonly config: RuntimeConfig) {
     this.session = new AvitoBrowserSession(config);

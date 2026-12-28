@@ -8,6 +8,7 @@
 - `avito-api.ts` owns Avito endpoint URLs, public link normalization, and the host allowlists.
 - `block-detection.ts` classifies Avito responses into ok, challenge, rate limit, rejected session, or not found.
 - `browser-session.ts` owns Chrome, session bootstrap, throttling, challenge retry, and the internal transport.
+- `phone-setup.ts` provides the optional local view of a manual access check during CLI setup.
 - `session-store.ts` atomically persists browser state with private permissions.
 - `parsers.ts` and `item-page.ts` convert unknown Avito JSON and item-page HTML into stable typed values.
 
@@ -21,15 +22,16 @@ for the field paths and the evidence behind them.
 
 | Operation | Calls |
 | --- | --- |
-| Location | `GET /web/1/slocations?limit=10&q=<name>`; cached per process, Москва (637640) is built in |
+| Location | `GET /web/1/slocations?limit=10&q=<name>`; cached per process, Москва (637640) and Россия (621540) are built in |
 | Search | `GET /web/1/js/items?query=…&locationId=…&s=…&p=…[&pmin=…&pmax=…]` → `catalog.items[type=item]` |
 | Item | `GET /<id>` (redirects to the canonical page) → `window.__staticRouterHydrationData` → `loaderData["catalog-or-main-or-item"].buyerItem` |
 | Seller reviews | item page → `buyerItem.rating.userKey` → `GET /web/7/user/<userKey>/ratings?sortRating=date_desc…`, then `nextPage` (25 reviews per page); no `userKey` means no reviews, so the result has `rating: null` and no reviews |
 
 Every search passes `locationId` explicitly, because Avito also stores the last searched location in the
 session. Sort values map to Avito's `s` parameter: `default` → 101, `price` → 1, `price_desc` → 2, `date` → 104,
-`discount` → `172297_desc`. Search results expose `sortTimeStamp` as an ISO time; the item card only has a
-human-readable date.
+`discount` → `172297_desc`. Search results include a `descriptionPreview` of up to 300 characters from the
+catalog when available. Search results expose `sortTimeStamp` as an ISO time. The item card only has
+a human-readable date.
 
 The hydration state is a JSON string literal passed to `JSON.parse` in the page, so it is decoded twice. The
 listing description arrives as HTML and is converted to plain text.
@@ -42,10 +44,23 @@ listing description arrives as HTML and is converted to plain text.
    probes keep a throttled IP flagged: setup waits for a page load the user causes in the window (reload, solved
    CAPTCHA) and probes once more. The user passes any CAPTCHA in that window; the server never solves one. On
    timeout, setup reports `AVITO_RATE_LIMITED` if the last probe was throttled, otherwise `AVITO_BLOCKED`.
-3. Cookies, local storage, and the observed user agent are saved atomically.
+3. Setup checks that the probe returned a search catalog before saving cookies, local storage and the
+   observed user agent atomically. An invalid HTTP 200 response leaves the old session intact.
 4. The first MCP request launches headless Chrome with the saved state and matching user agent and parks a page
    on the home page. All requests are `fetch()` calls made from that page.
-5. An idle timer closes Chrome without deleting the saved session.
+5. Before reusing a browser, the server checks the session creation time. A successful setup in another
+   process replaces the browser context on the next request, even outside a rate-limit pause.
+6. An idle timer closes Chrome without deleting the saved session.
+
+### Optional manual check from a phone
+
+Only `setup --phone` can open the viewer. It listens on a random loopback port for the lifetime of
+setup. An existing remote browser panel on the MCP host displays the setup window to the user. The
+URL fragment carries a temporary key, which the page removes from browser history and sends as a
+bearer token. Requests for frames and pointer events require the correct Host, Origin and key.
+The viewer checks the page origin and title before accepting input and before and after capturing
+a frame. It exposes no navigation, keyboard, cookie access or MCP endpoint. Anyone with the link
+and access to the host can interact with the check, so keep the terminal output private.
 
 ## Block handling
 
@@ -56,7 +71,7 @@ Avito sits behind Qrator. Responses are classified as follows:
 | HTTP 439 (JS proof-of-work) | Reload the home page so the browser solves the challenge, then retry once. A second 439 closes the browser and returns `SESSION_EXPIRED`. |
 | HTTP 429, a firewall HTML page (`firewall-container`), or JSON with a `too-many-requests` key | `AVITO_RATE_LIMITED`, then a 20-minute backoff (below). |
 | Other HTTP 401/403 | Close the browser and return `SESSION_EXPIRED`. |
-| HTTP 404 on an item page | `ITEM_NOT_FOUND`. |
+| HTTP 404 or a closed listing route (`notFound` or `isGone` without `buyerItem`) on an item page | `ITEM_NOT_FOUND`. |
 | A required response path is missing | `AVITO_RESPONSE_INVALID` naming the path. |
 
 After any `AVITO_RATE_LIMITED`, including a setup that timed out while throttled, the server pauses for 20

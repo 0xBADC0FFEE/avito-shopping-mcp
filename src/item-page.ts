@@ -27,10 +27,15 @@ const NAMED_ENTITIES: Record<string, string> = {
  * Extracts the listing state Avito embeds in its item page.
  * @param html Item page HTML.
  * @returns The `buyerItem` object of the page's router hydration data.
- * @throws AvitoMcpError `AVITO_RESPONSE_INVALID` when the page carries no listing state.
+ * @throws AvitoMcpError `ITEM_NOT_FOUND` for closed ads, or `AVITO_RESPONSE_INVALID` for unknown page layouts.
  */
 export function readBuyerItem(html: string): JsonObject {
-  return required(object(at(hydrationData(html), "loaderData", ITEM_ROUTE, "buyerItem")), BUYER_ITEM_PATH);
+  const route = object(at(hydrationData(html), "loaderData", ITEM_ROUTE));
+  // Closed ads can carry type=notFound with isGone=false on an HTTP 200 page.
+  if ((route?.isGone === true || route?.type === "notFound") && !route.buyerItem) {
+    throw new AvitoMcpError("ITEM_NOT_FOUND", "Avito reports that this listing is no longer available.");
+  }
+  return required(object(route?.buyerItem), BUYER_ITEM_PATH);
 }
 
 export function parseItem(buyerItem: JsonObject, pageUrl: string): ItemDetails {

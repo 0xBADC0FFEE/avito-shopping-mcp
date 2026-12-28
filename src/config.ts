@@ -6,6 +6,7 @@ export type BrowserChannel = "chrome" | "chromium" | "msedge";
 export interface RuntimeConfig {
   browserChannel: BrowserChannel;
   executablePath?: string;
+  phoneSetup?: boolean;
   stateDir: string;
   stateFile: string;
   requestTimeoutMs: number;

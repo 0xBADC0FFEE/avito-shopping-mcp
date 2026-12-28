@@ -15,6 +15,7 @@ export interface SearchSeller {
 export interface SearchItem {
   id: number;
   title: string;
+  descriptionPreview: string | null;
   price: number | null;
   priceText: string | null;
   url: string;
