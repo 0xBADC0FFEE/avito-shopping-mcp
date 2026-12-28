@@ -26,7 +26,7 @@ Based on [wb-shopping-mcp](https://github.com/0xBADC0FFEE/wb-shopping-mcp) and
 
 ## Features
 
-- search listings in a chosen city, sorted by price, date, or discount;
+- search listings nationwide or in a chosen city, sorted by price, date, or discount;
 - narrow results to a price range;
 - read a whole listing: price, description, characteristics, address, photos, publication date, and views;
 - see the seller: type, time on Avito, reply speed, and rating;
@@ -44,6 +44,18 @@ npx avito-shopping-mcp setup
 A Chrome window opens on avito.ru. If Avito shows an access check or a captcha, solve it yourself in that window;
 the session is saved as soon as search starts answering. If search answers with a restriction, `setup` does not
 retry on a timer: reload the page in the window and solve the captcha, and `setup` checks search once more. Afterwards, requests run in headless Chrome without a visible window.
+
+### Manual setup from a phone
+
+The setup window has its own Chrome session. Passing the access check in a different tab cannot refresh it.
+Run `npx avito-shopping-mcp setup --phone --timeout 300` on the MCP host.
+If a check appears, open the temporary URL in a browser panel on the same host, such as T3 Code.
+Use your phone's existing connection to that panel to complete the check manually. The arrow buttons scroll.
+Do not share the URL. It listens only on loopback and will not work directly in the phone's own browser.
+The panel only shows the verification page and stops when setup exits. Wait for confirmation in the terminal.
+The running MCP server will pick up the saved session on the next request.
+
+### Connect a client
 
 Add the server to Claude Code:
 
@@ -87,7 +99,7 @@ and characteristics, read the seller's 20 most recent reviews, and list any red 
 
 | Tool | Purpose |
 | --- | --- |
-| `avito_search` | Search listings: city (default Moscow), sort, price range, page, and limit |
+| `avito_search` | Search by city (default Moscow), region or nationwide and include up to 300 characters of each description |
 | `avito_item` | Read a listing: price, description, characteristics, address, photos, date, views, seller |
 | `avito_seller_reviews` | Read the rating and recent reviews of a listing's seller |
 | `avito_health` | Check the local session; `live=true` sends one lightweight request to Avito |

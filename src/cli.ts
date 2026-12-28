@@ -28,7 +28,8 @@ function printHelp(): void {
   console.log(`avito-shopping-mcp ${VERSION}
 
 Usage:
-  avito-shopping-mcp setup [--timeout ${DEFAULT_SETUP_TIMEOUT_SECONDS}]  Create or refresh the local Avito session
+  avito-shopping-mcp setup [--phone] [--timeout ${DEFAULT_SETUP_TIMEOUT_SECONDS}]  Create or refresh the local Avito session
+    --phone   Display the manual access check in a local browser panel on this host
   avito-shopping-mcp doctor                 Verify configuration and the saved session
   avito-shopping-mcp serve                  Run the MCP server over stdio
   avito-shopping-mcp help                   Show this help
@@ -37,7 +38,10 @@ Usage:
 
 async function main(): Promise<void> {
   const command = process.argv[2] ?? "serve";
-  const client = new AvitoClient(loadConfig());
+  const client = new AvitoClient({
+    ...loadConfig(),
+    phoneSetup: command === "setup" && process.argv.slice(3).includes("--phone"),
+  });
 
   if (command === "setup") {
     const result = await client.setup(timeoutArgument(process.argv.slice(3)), (message) => console.error(message));

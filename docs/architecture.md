@@ -8,6 +8,7 @@
 - `avito-api.ts` owns Avito endpoint URLs, public link normalization, and the host allowlists.
 - `block-detection.ts` classifies Avito responses into ok, challenge, rate limit, rejected session, or not found.
 - `browser-session.ts` owns Chrome, session bootstrap, throttling, challenge retry, and the internal transport.
+- `phone-setup.ts` provides the optional local view of a manual access check during CLI setup.
 - `session-store.ts` atomically persists browser state with private permissions.
 - `parsers.ts` and `item-page.ts` convert unknown Avito JSON and item-page HTML into stable typed values.
 
@@ -28,8 +29,9 @@ for the field paths and the evidence behind them.
 
 Every search passes `locationId` explicitly, because Avito also stores the last searched location in the
 session. Sort values map to Avito's `s` parameter: `default` → 101, `price` → 1, `price_desc` → 2, `date` → 104,
-`discount` → `172297_desc`. Search results include a `descriptionPreview` of up to 300 characters from the catalog when available. They expose `sortTimeStamp` as an ISO time; the item card only has a
-human-readable date.
+`discount` → `172297_desc`. Search results include a `descriptionPreview` of up to 300 characters from the
+catalog when available. Search results expose `sortTimeStamp` as an ISO time. The item card only has
+a human-readable date.
 
 The hydration state is a JSON string literal passed to `JSON.parse` in the page, so it is decoded twice. The
 listing description arrives as HTML and is converted to plain text.
@@ -49,6 +51,16 @@ listing description arrives as HTML and is converted to plain text.
 5. Before reusing a browser, the server checks the session creation time. A successful setup in another
    process replaces the browser context on the next request, even outside a rate-limit pause.
 6. An idle timer closes Chrome without deleting the saved session.
+
+### Optional manual check from a phone
+
+Only `setup --phone` can open the viewer. It listens on a random loopback port for the lifetime of
+setup. An existing remote browser panel on the MCP host displays the setup window to the user. The
+URL fragment carries a temporary key, which the page removes from browser history and sends as a
+bearer token. Requests for frames and pointer events require the correct Host, Origin and key.
+The viewer checks the page origin and title before accepting input and before and after capturing
+a frame. It exposes no navigation, keyboard, cookie access or MCP endpoint. Anyone with the link
+and access to the host can interact with the check, so keep the terminal output private.
 
 ## Block handling
 

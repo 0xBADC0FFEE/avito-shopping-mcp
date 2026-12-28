@@ -62,10 +62,11 @@ describe("AvitoBrowserSession rate-limit backoff", () => {
   let stateDir: string;
   let store: SessionStore;
   let session: AvitoBrowserSession;
+  let config: RuntimeConfig;
 
   beforeEach(async () => {
     stateDir = await mkdtemp(join(tmpdir(), "avito-mcp-"));
-    const config: RuntimeConfig = {
+    config = {
       browserChannel: "chrome",
       stateDir,
       stateFile: join(stateDir, "session.json"),
@@ -133,6 +134,25 @@ describe("AvitoBrowserSession rate-limit backoff", () => {
       .mockResolvedValueOnce("updated");
     await expect(session.setup(1_000)).resolves.toMatchObject({ stored: true });
     expect((await store.load()).userAgent).toBe("updated");
+  });
+
+  it.each([true, false])("handles a check appearing after a reload (phone mode %s)", async (phoneSetup) => {
+    config.phoneSetup = phoneSetup;
+    avito.title
+      .mockResolvedValueOnce("Авито")
+      .mockResolvedValueOnce("")
+      .mockResolvedValueOnce("Доступ ограничен: проблема с IP")
+      .mockResolvedValueOnce("Доступ ограничен: проблема с IP")
+      .mockResolvedValueOnce("Авито");
+    avito.evaluate.mockReset()
+      .mockResolvedValueOnce({ status: 439, text: "", url: PROBE_URL })
+      .mockResolvedValueOnce({ status: 200, text: '{"totalCount":0,"catalog":{"items":[]}}', url: PROBE_URL })
+      .mockResolvedValueOnce("updated");
+    const report = vi.fn();
+    await expect(session.setup(1_000, report)).resolves.toMatchObject({ stored: true });
+    const links = report.mock.calls.filter(([message]) => message.includes("http://127.0.0.1:"));
+    expect(links).toHaveLength(phoneSetup ? 1 : 0);
+    expect(avito.goto).toHaveBeenCalledTimes(2);
   });
 
   it("stops before an API call and backs off if the home page itself requires verification", async () => {

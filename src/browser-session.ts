@@ -6,6 +6,7 @@ import { BLOCK_PAGE_TITLE_PREFIX, classifyResponse, isBlockPageTitle } from "./b
 import type { ResponseVerdict } from "./block-detection.js";
 import type { RuntimeConfig } from "./config.js";
 import { AvitoMcpError, safeError } from "./errors.js";
+import { openPhoneView, PHONE_VIEWPORT } from "./phone-setup.js";
 import { SerialQueue } from "./serial-queue.js";
 import { SessionStore } from "./session-store.js";
 import type { PersistedSession } from "./session-store.js";
@@ -84,12 +85,20 @@ export class AvitoBrowserSession {
     report(`Opening a temporary Chrome window for Avito session setup. ${SOLVE_IN_WINDOW_HINT}`);
 
     const browser = await this.launch(false);
-    const context = await browser.newContext({ viewport: VIEWPORT, locale: LOCALE });
-    const page = await context.newPage();
-
+    let view: Awaited<ReturnType<typeof openPhoneView>> | undefined;
     try {
+      const viewport = this.config.phoneSetup ? PHONE_VIEWPORT : VIEWPORT;
+      const context = await browser.newContext({ viewport, locale: LOCALE });
+      const page = await context.newPage();
       await this.openHome(page);
-      const outcome = await this.waitForUsableSession(page, Date.now() + timeoutMs, report);
+      const onAccessCheck = async () => {
+        report(`Avito shows an access check. ${SOLVE_IN_WINDOW_HINT}`);
+        if (this.config.phoneSetup && !view) {
+          view = await openPhoneView(page);
+          report("Open this temporary link in the browser panel on the same host: " + view.url);
+        }
+      };
+      const outcome = await this.waitForUsableSession(page, Date.now() + timeoutMs, report, onAccessCheck);
       if (!outcome.ready) {
         const error = setupTimeoutError(outcome.lastProbe, timeoutMs);
         this.recordRateLimit(error);
@@ -99,7 +108,7 @@ export class AvitoBrowserSession {
       report("Avito session is ready and stored locally.");
       return result;
     } finally {
-      await context.close().catch(() => undefined);
+      view?.close();
       await browser.close().catch(() => undefined);
     }
   }
@@ -166,10 +175,15 @@ export class AvitoBrowserSession {
 
   // Re-probing a throttled IP on a timer keeps it flagged, so after a failed probe
   // only a page load caused by the user in the window triggers the next probe.
-  private async waitForUsableSession(page: Page, deadline: number, report: ProgressReporter): Promise<SetupOutcome> {
+  private async waitForUsableSession(
+    page: Page,
+    deadline: number,
+    report: ProgressReporter,
+    onAccessCheck: () => Promise<void>,
+  ): Promise<SetupOutcome> {
     let lastProbe: ClassifiedResponse | undefined;
     let challengeRetried = false;
-    while (await this.waitForAccessiblePage(page, deadline, report)) {
+    while (await this.waitForAccessiblePage(page, deadline, onAccessCheck)) {
       const response = await this.rawRequest(page, SEARCH_PROBE_URL, "json");
       lastProbe = { response, verdict: classifyResponse(response) };
       if (lastProbe.verdict === "ok") {
@@ -191,14 +205,16 @@ export class AvitoBrowserSession {
     return { ready: false, lastProbe };
   }
 
-  private async waitForAccessiblePage(page: Page, deadline: number, report: ProgressReporter): Promise<boolean> {
+  private async waitForAccessiblePage(page: Page, deadline: number, onAccessCheck: () => Promise<void>): Promise<boolean> {
     let reportedBlock = false;
     while (Date.now() < deadline) {
       assertWindowOpen(page);
       const title = await page.title().catch(() => "");
       if (title.trim() && !isBlockPageTitle(title) && isAllowedRequestUrl(page.url())) return true;
-      if (!reportedBlock) report(`Avito shows an access check. ${SOLVE_IN_WINDOW_HINT}`);
-      reportedBlock = true;
+      if (!reportedBlock && isBlockPageTitle(title) && isAllowedRequestUrl(page.url())) {
+        await onAccessCheck();
+        reportedBlock = true;
+      }
       await page.waitForTimeout(SETUP_TITLE_POLL_INTERVAL_MS).catch(() => undefined);
     }
     return false;
